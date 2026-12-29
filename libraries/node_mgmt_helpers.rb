@@ -59,7 +59,7 @@ module NodeManagementHelpers
 
       # Define node_role_id
       # DO NOT MODIFY: This will same for Chef-360 platform future release
-      node_role_id = node['enroll']['node_role_id']
+      node_role_id = new_resource.node_role_id
 
       # 4. Assign the Node the Node Management Role
       url = "#{chef_platform_url}:#{api_port}/platform/node-accounts/v1/node/#{node_auth_id}/role"

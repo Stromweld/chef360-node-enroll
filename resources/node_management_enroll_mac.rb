@@ -9,6 +9,8 @@ provides :node_management_enroll, os: 'darwin'
 unified_mode true
 
 use 'shared/_common'
+use 'shared/_download_packages'
+use 'shared/_linux_partial_enroll'
 use 'shared/_handle_partial_enroll'
 
 default_action :enroll

@@ -1,22 +1,34 @@
 # frozen_string_literal: true
 
 #
-# Helpers for working with Chef Habitat 1.6 (core origin) and 2.x (chef origin).
+# Helpers for working with Chef Habitat 2.x (Chef Infra Client 19+).
 #
 # Everything here is a plain module function so it can be unit tested without a
 # Chef run. Nothing runs at compile/load time; `installed_major` must only be
-# called while converging (after `hab` has been bootstrapped).
+# called while converging.
+#
+# Chef Infra Client 19 is itself a Habitat package, so `hab` is pre-installed. Verified on
+# macOS (Chef Infra Client 19.4.46.1): hab 2.1.23, /opt/hab/bin/hab and /usr/local/bin/hab (both
+# symlinks into /opt/hab/pkgs/chef/hab). Linux/Windows locations come from Chef's docs (binlinks
+# in <hab root>/bin, /hab on Linux, C:\\hab on Windows) and are UNVERIFIED on a real Chef 19
+# install; the candidate list below covers all of them. Chef itself locates hab via PATH.
+# `hab-sup`, `hab-launcher` and `windows-service` are NOT shipped and are installed by the cookbook.
 #
 require 'mixlib/shellout'
 require 'uri'
 
 module HabHelpers
-  # Packages that moved from the `core` origin to the `chef` origin in Habitat 2.x
-  CHEF_ORIGIN_PKGS = %w(hab hab-sup hab-launcher windows-service).freeze
+  # Habitat 2.x origin/channel for hab-sup, hab-launcher and windows-service
+  RUNTIME_ORIGIN = 'chef'
+  RUNTIME_CHANNEL = 'base'
+  # core/cacerts stays in the core origin on 2.x (channel `base`)
+  CACERTS_ORIGIN = 'core'
+  MIN_HAB_MAJOR = 2
+  MISSING_HAB_MESSAGE = 'Habitat 2.x `hab` must be installed (it ships with Chef Infra Client 19)'
 
   module_function
 
-  # Parses the major version from `hab --version` output (e.g. "hab 2.0.12/20260101").
+  # Parses the major version from `hab --version` output (e.g. "hab 2.1.23/20260610212215").
   def parse_major(output)
     match = output.to_s.match(/\bhab\s+v?(\d+)\.\d+/)
     match ? match[1].to_i : nil
@@ -26,16 +38,27 @@ module HabHelpers
     RbConfig::CONFIG['host_os'] =~ /mswin|mingw|cygwin/ ? true : false
   end
 
-  def hab_root
-    windows? ? "#{ENV['SystemDrive'] || 'C:'}/hab" : '/hab'
+  def darwin?
+    RbConfig::CONFIG['host_os'] =~ /darwin/ ? true : false
   end
 
-  # Candidate locations for the hab binary, PATH first.
+  # Habitat root: /hab (Linux), /opt/hab (macOS), %SystemDrive%\\hab (Windows)
+  def hab_root
+    return "#{ENV['SystemDrive'] || 'C:'}/hab" if windows?
+
+    darwin? ? '/opt/hab' : '/hab'
+  end
+
+  # Candidate locations for the hab binary: PATH first, then the Chef 19 / Habitat binlink dirs.
   def hab_candidates
     exe = windows? ? 'hab.exe' : 'hab'
     dirs = ENV.fetch('PATH', '').split(File::PATH_SEPARATOR)
-    dirs += windows? ? [File.join(ENV['ProgramData'] || 'C:/ProgramData', 'Habitat')] : %w(/usr/bin /usr/local/bin /bin)
-    dirs.reject(&:empty?).map { |d| File.join(d, exe) }
+    dirs += if windows?
+              [File.join(hab_root, 'bin'), File.join(ENV['ProgramData'] || 'C:/ProgramData', 'Habitat')]
+            else
+              [File.join(hab_root, 'bin'), '/usr/local/bin', '/usr/bin', '/bin']
+            end
+    dirs.reject(&:empty?).uniq.map { |d| File.join(d, exe) }
   end
 
   # Path to an installed hab binary, or nil when hab is not installed.
@@ -67,8 +90,19 @@ module HabHelpers
     @installed_major = nil
   end
 
+  # Returns the hab binary path; raises a clear error when hab is missing or older than 2.x.
+  def require_hab!
+    bin = hab_bin
+    raise MISSING_HAB_MESSAGE if bin.nil?
+
+    major = installed_major(bin)
+    raise "#{MISSING_HAB_MESSAGE}; found hab major version #{major.inspect} at #{bin}" if major.nil? || major < MIN_HAB_MAJOR
+
+    bin
+  end
+
   # hab path written into the Supervisor systemd unit: keep the historical /bin/hab when it
-  # exists, otherwise use the detected binary (e.g. /usr/local/bin/hab), else /bin/hab.
+  # exists, otherwise use the detected binary (e.g. /hab/bin/hab), else /bin/hab.
   def unit_hab_bin
     return '/bin/hab' if File.executable?('/bin/hab')
 
@@ -79,22 +113,18 @@ module HabHelpers
     pkg.to_s.split('/').last
   end
 
-  def major2?(major)
-    !major.nil? && major >= 2
+  # 'core' for cacerts, 'chef' for hab-sup/hab-launcher/windows-service.
+  def origin(pkg)
+    strip_origin(pkg) == 'cacerts' ? CACERTS_ORIGIN : RUNTIME_ORIGIN
   end
 
-  # 'chef' for hab/hab-sup/hab-launcher/windows-service on Habitat >= 2, else 'core'.
-  def origin(pkg, major)
-    CHEF_ORIGIN_PKGS.include?(strip_origin(pkg)) && major2?(major) ? 'chef' : 'core'
+  # Always `base` on Habitat 2.x (chef/* packages and core/cacerts).
+  def channel(_pkg = nil)
+    RUNTIME_CHANNEL
   end
 
-  # 'base' on Habitat 2.x (chef/* packages and core/cacerts); 'stable' on 1.x.
-  def channel(_pkg, major)
-    major2?(major) ? 'base' : 'stable'
-  end
-
-  def pkg_ident(pkg, major)
-    "#{origin(pkg, major)}/#{strip_origin(pkg)}"
+  def pkg_ident(pkg)
+    "#{origin(pkg)}/#{strip_origin(pkg)}"
   end
 
   # True if any version of origin/name exists under the hab package store.
@@ -102,13 +132,9 @@ module HabHelpers
     !Dir.glob(File.join(root, 'pkgs', origin, name, '*', '*')).empty?
   end
 
-  def upgrade_supported?(major)
-    major2?(major)
-  end
-
-  # :upgrade only when requested and hab >= 2; otherwise :install.
-  def supervisor_action(major, upgrade)
-    upgrade && upgrade_supported?(major) ? :upgrade : :install
+  # :upgrade when requested (installs the package when absent, upgrades when newer exists), else :install.
+  def supervisor_action(upgrade)
+    upgrade ? :upgrade : :install
   end
 
   PUBLIC_BUILDER_HOST = 'bldr.habitat.sh'

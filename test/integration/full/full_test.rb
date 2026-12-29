@@ -25,6 +25,18 @@ else
     it { should be_running }
   end
 
+  # hab-sup / hab-launcher are installed by the cookbook from the chef origin, base channel
+  %w(chef/hab-sup chef/hab-launcher).each do |pkg|
+    describe command("hab pkg path #{pkg}") do
+      its('exit_status') { should eq 0 }
+      its('stdout') { should match(%r{/hab/pkgs/#{pkg}/}) }
+    end
+  end
+
+  describe command('hab --version') do
+    its('stdout') { should match(/^hab 2\./) }
+  end
+
   describe command('hab svc status') do
     its('exit_status') { should eq 0 }
     its('stdout') { should match(%r{^chef-platform/node-management-agent/\S+\s+\S+\s+(up|starting)}) }

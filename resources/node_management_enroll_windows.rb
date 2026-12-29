@@ -10,6 +10,8 @@ provides :node_management_enroll, os: 'windows'
 unified_mode true
 
 use 'shared/_common'
+use 'shared/_download_packages'
+use 'shared/_win_full_enroll'
 use 'shared/_handle_full_enroll'
 use 'shared/_handle_partial_enroll'
 

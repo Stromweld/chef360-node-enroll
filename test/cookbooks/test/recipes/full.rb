@@ -4,7 +4,8 @@
 # Cookbook:: test
 # Recipe:: full
 #
-# Full enrollment (Habitat supervised node-management-agent).
+# Full enrollment (Habitat supervised node-management-agent). Nothing is preinstalled:
+# `hab` ships with Chef Infra Client 19; the cookbook installs chef/hab-sup and chef/hab-launcher.
 
 node_management_enroll 'Enroll Node (full)' do
   chef_platform_url node['enroll']['chef_platform_url']
@@ -15,8 +16,8 @@ node_management_enroll 'Enroll Node (full)' do
   access_key node['enroll']['access_key']
   secret_key node['enroll']['secret_key']
   cohort_id node['enroll']['cohort_id']
-  hab_builder_url node['enroll']['hab_builder_url']
+  # Runtime-only values from the environment (never stored in files)
+  hab_builder_url ENV['HAB_BUILDER_URL'] unless ENV['HAB_BUILDER_URL'].to_s.empty?
   working_dir_path node['enroll']['working_dir_path']
-  # Runtime-only token from the container environment (never stored in attributes)
   hab_auth_token ENV['HAB_AUTH_TOKEN'] unless ENV['HAB_AUTH_TOKEN'].to_s.empty?
 end

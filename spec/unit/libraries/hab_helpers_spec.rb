@@ -22,42 +22,75 @@ describe HabHelpers do
     end
   end
 
-  describe '.origin / .channel / .pkg_ident' do
-    %w(hab hab-sup hab-launcher windows-service).each do |pkg|
-      it "puts #{pkg} in core/stable on 1.x and chef/base on 2.x" do
-        expect(described_class.origin(pkg, 1)).to eq('core')
-        expect(described_class.channel(pkg, 1)).to eq('stable')
-        expect(described_class.origin(pkg, 2)).to eq('chef')
-        expect(described_class.channel(pkg, 2)).to eq('base')
+  describe '.origin / .channel / .pkg_ident (Habitat 2.x only)' do
+    %w(hab-sup hab-launcher windows-service).each do |pkg|
+      it "puts #{pkg} in chef/base" do
+        expect(described_class.origin(pkg)).to eq('chef')
+        expect(described_class.channel(pkg)).to eq('base')
+        expect(described_class.pkg_ident(pkg)).to eq("chef/#{pkg}")
       end
     end
 
-    it 'keeps cacerts in core on both versions, channel following the major' do
-      expect(described_class.origin('cacerts', 1)).to eq('core')
-      expect(described_class.origin('cacerts', 2)).to eq('core')
-      expect(described_class.pkg_ident('cacerts', 2)).to eq('core/cacerts')
-      expect(described_class.channel('cacerts', 1)).to eq('stable')
-      expect(described_class.channel('cacerts', 2)).to eq('base')
+    it 'keeps cacerts in core, channel base' do
+      expect(described_class.origin('cacerts')).to eq('core')
+      expect(described_class.pkg_ident('cacerts')).to eq('core/cacerts')
+      expect(described_class.channel('cacerts')).to eq('base')
     end
 
-    it 'strips an existing origin and treats an unknown major as 1.x' do
-      expect(described_class.pkg_ident('core/hab-sup', 2)).to eq('chef/hab-sup')
-      expect(described_class.pkg_ident('hab-sup', nil)).to eq('core/hab-sup')
-      expect(described_class.channel('hab', nil)).to eq('stable')
+    it 'strips an existing origin' do
+      expect(described_class.pkg_ident('core/hab-sup')).to eq('chef/hab-sup')
     end
   end
 
-  describe '.supervisor_action / .upgrade_supported?' do
-    it 'upgrades only on 2.x when requested' do
-      expect(described_class.supervisor_action(2, true)).to eq(:upgrade)
-      expect(described_class.supervisor_action(2, false)).to eq(:install)
-      expect(described_class.supervisor_action(1, true)).to eq(:install)
-      expect(described_class.supervisor_action(nil, true)).to eq(:install)
+  describe '.supervisor_action' do
+    it 'upgrades when requested, installs otherwise' do
+      expect(described_class.supervisor_action(true)).to eq(:upgrade)
+      expect(described_class.supervisor_action(false)).to eq(:install)
+    end
+  end
+
+  describe '.hab_root / .hab_candidates' do
+    it 'uses /hab on Linux, /opt/hab on macOS and C:/hab on Windows' do
+      allow(described_class).to receive(:windows?).and_return(false)
+      allow(described_class).to receive(:darwin?).and_return(false)
+      expect(described_class.hab_root).to eq('/hab')
+      allow(described_class).to receive(:darwin?).and_return(true)
+      expect(described_class.hab_root).to eq('/opt/hab')
+      allow(described_class).to receive(:darwin?).and_return(false)
+      allow(described_class).to receive(:windows?).and_return(true)
+      expect(described_class.hab_root).to match(%r{/hab\z})
     end
 
-    it 'reports upgrade support' do
-      expect(described_class.upgrade_supported?(2)).to be true
-      expect(described_class.upgrade_supported?(1)).to be false
+    it 'lists PATH first, then the hab root bin dir and the standard bin dirs' do
+      allow(described_class).to receive(:windows?).and_return(false)
+      allow(described_class).to receive(:darwin?).and_return(true)
+      stub_const('ENV', ENV.to_hash.merge('PATH' => '/foo/bin'))
+      expect(described_class.hab_candidates).to eq(%w(/foo/bin/hab /opt/hab/bin/hab /usr/local/bin/hab /usr/bin/hab /bin/hab))
+    end
+  end
+
+  describe '.require_hab!' do
+    it 'raises a clear error when hab is missing' do
+      allow(described_class).to receive(:hab_bin).and_return(nil)
+      expect { described_class.require_hab! }.to raise_error(/Habitat 2\.x `hab` must be installed \(it ships with Chef Infra Client 19\)/)
+    end
+
+    it 'raises when hab is older than 2.x' do
+      allow(described_class).to receive(:hab_bin).and_return('/usr/bin/hab')
+      allow(described_class).to receive(:installed_major).and_return(1)
+      expect { described_class.require_hab! }.to raise_error(/Habitat 2\.x `hab` must be installed.*major version 1/)
+    end
+
+    it 'raises when the version cannot be determined' do
+      allow(described_class).to receive(:hab_bin).and_return('/usr/bin/hab')
+      allow(described_class).to receive(:installed_major).and_return(nil)
+      expect { described_class.require_hab! }.to raise_error(/Habitat 2\.x/)
+    end
+
+    it 'returns the binary path for hab 2.x' do
+      allow(described_class).to receive(:hab_bin).and_return('/usr/bin/hab')
+      allow(described_class).to receive(:installed_major).and_return(2)
+      expect(described_class.require_hab!).to eq('/usr/bin/hab')
     end
   end
 

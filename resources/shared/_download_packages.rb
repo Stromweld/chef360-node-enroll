@@ -4,12 +4,12 @@ action_class do
       recursive true
     end
 
-    tools = node['enroll']['tools']
+    tools = new_resource.tools
 
     tools.each do |tool|
       new_tool_name = get_new_tool_name(tool)
 
-      new_tool_name = new_tool_name == "chef-#{node['enroll']['nodeman_pkg']}" ? node['enroll']['nodeman_pkg'] : new_tool_name
+      new_tool_name = new_tool_name == "chef-#{new_resource.nodeman_pkg}" ? new_resource.nodeman_pkg : new_tool_name
 
       tool_dir_path = "#{new_resource.chef_tools_dir_path}/#{new_tool_name}"
       if platform?('windows')
@@ -49,7 +49,7 @@ action_class do
 
   def download_tool_pkg(tool, tool_latest_version)
     tool_file_name = get_tool_pkg_name(tool, tool_latest_version)
-    tool_dir_name = get_new_tool_name(tool) == "chef-#{node['enroll']['nodeman_pkg']}" ? node['enroll']['nodeman_pkg'] : get_new_tool_name(tool)
+    tool_dir_name = get_new_tool_name(tool) == "chef-#{new_resource.nodeman_pkg}" ? new_resource.nodeman_pkg : get_new_tool_name(tool)
     tool_pkg_file_path = "#{new_resource.chef_tools_dir_path}/#{tool_dir_name}/#{tool_file_name}"
     if platform?('windows')
       tool_pkg_file_path = "#{new_resource.chef_tools_dir_path}\\#{tool_dir_name}\\#{tool_file_name}"
@@ -83,7 +83,7 @@ action_class do
 
   def get_tool_current_version(tool)
     new_tool_name = get_new_tool_name(tool)
-    new_tool_name = new_tool_name == "chef-#{node['enroll']['nodeman_pkg']}" ? node['enroll']['nodeman_pkg'] : new_tool_name
+    new_tool_name = new_tool_name == "chef-#{new_resource.nodeman_pkg}" ? new_resource.nodeman_pkg : new_tool_name
     tool_dir_path = "#{new_resource.chef_tools_dir_path}/#{new_tool_name}"
     current_version_file_path = "#{tool_dir_path}/current_version"
     if platform?('windows')
@@ -96,11 +96,11 @@ action_class do
     # Construct the file name as the tgz file name is not same as tool name mentioned in the URL
     case tool_name
     when 'courier-client'
-      node['enroll']['runner_pkg']
+      new_resource.runner_pkg
     when 'inspec_interpreter'
       'inspec-interpreter'
-    when node['enroll']['nodeman_pkg']
-      "chef-#{node['enroll']['nodeman_pkg']}"
+    when new_resource.nodeman_pkg
+      "chef-#{new_resource.nodeman_pkg}"
     else
       tool_name
     end
@@ -129,7 +129,7 @@ action_class do
 
   def is_tool_installed(tool)
     new_tool_name = get_new_tool_name(tool)
-    new_tool_name = new_tool_name == "chef-#{node['enroll']['nodeman_pkg']}" ? node['enroll']['nodeman_pkg'] : new_tool_name
+    new_tool_name = new_tool_name == "chef-#{new_resource.nodeman_pkg}" ? new_resource.nodeman_pkg : new_tool_name
     tool_bin_path = "#{new_resource.chef_tools_dir_path}/#{new_tool_name}/#{new_tool_name}"
     if platform?('windows')
       tool_bin_path = "#{new_resource.chef_tools_dir_path}\\#{new_tool_name}\\#{new_tool_name}"
