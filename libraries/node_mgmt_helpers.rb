@@ -30,6 +30,8 @@ module NodeManagementHelpers
         'id' => node_id,
         'cohortId' => cohort_id,
         'source' => 'enrollment',
+        # Required by newer Chef 360 releases (oneof agent|agentless|both); this cookbook enrolls agent nodes
+        'accessMode' => 'agent',
         'attributes' => [
           {
             'name' => 'fqdn',
