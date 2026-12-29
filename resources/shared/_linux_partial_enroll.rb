@@ -2,25 +2,25 @@ action_class do
   def install_node_mgmt_partial
     manage_nodeman_config_file
 
-    config_file_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/config/config.yaml"
+    config_file_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/config/config.yaml"
     service_vars = {}
     if platform?('mac_os_x')
-      binary_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/#{node['enroll']['nodeman_pkg']}"
+      binary_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/#{new_resource.nodeman_pkg}"
       binary_arguments = [
         'run',
-        "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/config/config.yaml",
+        "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/config/config.yaml",
       ]
       service_vars[:binary_path] = binary_path
       service_vars[:binary_arguments] = binary_arguments
     else
-      service_vars[:exec_start] = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/#{node['enroll']['nodeman_pkg']} run #{config_file_path}"
+      service_vars[:exec_start] = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/#{new_resource.nodeman_pkg} run #{config_file_path}"
     end
-    install_tool(node['enroll']['nodeman_pkg'].to_s, true, node['enroll']['nodeman_pkg'], service_vars)
+    install_tool(new_resource.nodeman_pkg.to_s, true, new_resource.nodeman_pkg, service_vars)
   end
 
   def wait_till_data_skills_files_are_present
-    runner_data_file_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/data/skills/#{node['enroll']['runner_pkg']}/config/courier-runner-template"
-    gohai_data_file_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/data/skills/#{node['enroll']['gohai_pkg']}/config/default"
+    runner_data_file_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/data/skills/#{new_resource.runner_pkg}/config/courier-runner-template"
+    gohai_data_file_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/data/skills/#{new_resource.gohai_pkg}/config/default"
 
     data_file_paths = [runner_data_file_path, gohai_data_file_path]
 
@@ -42,14 +42,14 @@ action_class do
 
   def install_chef_gohai
     is_secure = new_resource.chef_platform_url.start_with?('https')
-    courier_gohai_default_file = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/data/skills/#{node['enroll']['gohai_pkg']}/config/default"
-    platform_credential_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/data/chef-gohai-key.pem"
-    config_file_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['gohai_pkg']}/config/config.toml"
-    exec_start_cmd = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['gohai_pkg']}/#{node['enroll']['gohai_pkg']} run #{config_file_path}"
-    log_dir = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['gohai_pkg']}/logs"
+    courier_gohai_default_file = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/data/skills/#{new_resource.gohai_pkg}/config/default"
+    platform_credential_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/data/chef-gohai-key.pem"
+    config_file_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.gohai_pkg}/config/config.toml"
+    exec_start_cmd = "#{new_resource.chef_tools_dir_path}/#{new_resource.gohai_pkg}/#{new_resource.gohai_pkg} run #{config_file_path}"
+    log_dir = "#{new_resource.chef_tools_dir_path}/#{new_resource.gohai_pkg}/logs"
     ca_cert_path = ''
     if is_secure
-      ca_cert_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/data/ca-cert.pem"
+      ca_cert_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/data/ca-cert.pem"
     end
 
     node_role_link_id = get_node_role_link_id(courier_gohai_default_file)
@@ -65,11 +65,11 @@ action_class do
     service_template_vars[:platform_credential_path] = platform_credential_path
     service_template_vars[:ca_cert_path] = ca_cert_path
     service_template_vars[:insecure] = !is_secure
-    create_tool_config_file(node['enroll']['gohai_pkg'], 'gohai_config.erb', service_template_vars, 'config.toml')
+    create_tool_config_file(new_resource.gohai_pkg, 'gohai_config.erb', service_template_vars, 'config.toml')
 
     service_vars = {}
     if platform?('mac_os_x')
-      binary_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['gohai_pkg']}/#{node['enroll']['gohai_pkg']}"
+      binary_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.gohai_pkg}/#{new_resource.gohai_pkg}"
       binary_arguments = [
         'run',
         config_file_path.to_s,
@@ -79,21 +79,21 @@ action_class do
     else
       service_vars[:exec_start] = exec_start_cmd
     end
-    install_tool(node['enroll']['gohai_pkg'], true, node['enroll']['gohai_pkg'], service_vars)
+    install_tool(new_resource.gohai_pkg, true, new_resource.gohai_pkg, service_vars)
   end
 
   # Handles both Linux, Mac
   def install_chef_runner
     is_secure = new_resource.chef_platform_url.start_with?('https')
-    courier_runner_template_file = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/data/skills/#{node['enroll']['runner_pkg']}/config/courier-runner-template"
-    platform_credential_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/data/courier-runner-key.pem"
-    log_dir = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['runner_pkg']}/logs"
-    data_dir = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['runner_pkg']}/data"
-    config_file_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['runner_pkg']}/config/config.yaml"
-    exec_start_cmd = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['runner_pkg']}/#{node['enroll']['runner_pkg']} --config #{config_file_path}"
+    courier_runner_template_file = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/data/skills/#{new_resource.runner_pkg}/config/courier-runner-template"
+    platform_credential_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/data/courier-runner-key.pem"
+    log_dir = "#{new_resource.chef_tools_dir_path}/#{new_resource.runner_pkg}/logs"
+    data_dir = "#{new_resource.chef_tools_dir_path}/#{new_resource.runner_pkg}/data"
+    config_file_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.runner_pkg}/config/config.yaml"
+    exec_start_cmd = "#{new_resource.chef_tools_dir_path}/#{new_resource.runner_pkg}/#{new_resource.runner_pkg} --config #{config_file_path}"
     ca_cert_path = ''
     if is_secure
-      ca_cert_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/data/ca-cert.pem"
+      ca_cert_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/data/ca-cert.pem"
     end
 
     node_role_link_id = get_node_role_link_id(courier_runner_template_file)
@@ -111,14 +111,14 @@ action_class do
     service_template_vars[:chef_tools_dir_path] = new_resource.chef_tools_dir_path
     service_template_vars[:ca_cert_path] = ca_cert_path
     service_template_vars[:insecure] = !is_secure
-    create_tool_config_file(node['enroll']['runner_pkg'], 'courier_runner_config.erb', service_template_vars, 'config.yaml')
+    create_tool_config_file(new_resource.runner_pkg, 'courier_runner_config.erb', service_template_vars, 'config.yaml')
 
     service_vars = {}
     if platform?('mac_os_x')
-      binary_path = "#{new_resource.chef_tools_dir_path}/#{node['enroll']['runner_pkg']}/#{node['enroll']['runner_pkg']}"
+      binary_path = "#{new_resource.chef_tools_dir_path}/#{new_resource.runner_pkg}/#{new_resource.runner_pkg}"
       binary_arguments = [
         '--config',
-        "#{new_resource.chef_tools_dir_path}/#{node['enroll']['runner_pkg']}/config/config.yaml",
+        "#{new_resource.chef_tools_dir_path}/#{new_resource.runner_pkg}/config/config.yaml",
       ]
       service_vars[:binary_path] = binary_path
       service_vars[:binary_arguments] = binary_arguments
@@ -126,7 +126,7 @@ action_class do
       service_vars[:exec_start] = exec_start_cmd
     end
 
-    install_tool(node['enroll']['runner_pkg'], true, node['enroll']['runner_pkg'], service_vars)
+    install_tool(new_resource.runner_pkg, true, new_resource.runner_pkg, service_vars)
   end
 
   def extract_tool_package(tool_name)
@@ -138,16 +138,16 @@ action_class do
 
     file_name = ::File.basename(files.first)
 
-    # Special handling to revert back the node-management base dir name to node['enroll']['nodeman_pkg']
+    # Special handling to revert back the node-management base dir name to new_resource.nodeman_pkg
     # This is required to have the binary and dir name in-sync with FULL enrollment
     new_tool_name = if tool_name == 'chef-node-management-agent'
-                      node['enroll']['nodeman_pkg']
+                      new_resource.nodeman_pkg
                     else
                       tool_name
                     end
     tools_dir = new_resource.chef_tools_dir_path
     tool_dir = "#{tools_dir}/#{new_tool_name}"
-    nodeman_pkg = node['enroll']['nodeman_pkg']
+    nodeman_pkg = new_resource.nodeman_pkg
     archive_path = "#{tools_dir}/#{tool_name}/#{file_name}"
 
     archive_file "extract_package_#{tool_name}" do
@@ -204,7 +204,7 @@ action_class do
   def create_service_linux(service_name, service_unit_template_vars)
     service_unit_template_vars[:tool_name] = service_name
     template "/etc/systemd/system/#{service_name}.service" do
-      cookbook node['enroll']['cookbook_name']
+      cookbook new_resource.template_cookbook
       source 'tool.service.erb'
       variables(
         service_unit_template_vars
@@ -238,7 +238,7 @@ action_class do
     service_unit_template_vars[:home_env] = home_env
 
     template plist_path do
-      cookbook node['enroll']['cookbook_name']
+      cookbook new_resource.template_cookbook
       source 'tool.plist.erb'
       variables(
         service_unit_template_vars

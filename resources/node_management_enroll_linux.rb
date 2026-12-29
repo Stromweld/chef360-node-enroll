@@ -9,12 +9,17 @@ provides :node_management_enroll, os: 'linux'
 unified_mode true
 
 use 'shared/_common'
+use 'shared/_download_packages'
+use 'shared/_linux_full_enroll'
+use 'shared/_linux_partial_enroll'
 use 'shared/_handle_full_enroll'
 use 'shared/_handle_partial_enroll'
 
 default_action :enroll
 
 action :reenroll do
+  # node['enroll'] is no longer pre-populated by an attributes file; create the state namespace
+  node.default['enroll']['enrolled'] = false
   enroll_node_full
 end
 

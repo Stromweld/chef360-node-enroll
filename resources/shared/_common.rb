@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 property :chef_platform_url, String, required: true
 property :enroll_type, String, default: 'full'
 property :api_port, String, default: '31000'
@@ -17,19 +19,38 @@ property :hab_auth_token, String, sensitive: true
 property :agent_origin, String, default: lazy { ENV['AGENT_BLDR_ORIGIN'] || 'chef-platform' }
 property :agent_channel, String, default: lazy { ENV['AGENT_BLDR_CHANNEL'] || 'stable' }
 property :upgrade_supervisor, [true, false], default: true
+# Properties that replace the former node['enroll'][...] attributes (same names and defaults; the
+# attributes/ directory was removed in 2.0). NOTE: `cookbook_name` could not be kept as a property
+# name: Chef::Resource#cookbook_name is an internal accessor that the resource builder overwrites
+# with the calling cookbook's name. The former node['enroll']['cookbook_name'] is therefore
+# `template_cookbook` (the cookbook that ships this cookbook's templates).
+property :node_role_id, String, default: '633daf9a-7aa8-4851-9b7d-88b12be9a87b'
+property :tools, Array, default: %w(chef-gohai courier-client inspec_interpreter node-management-agent restart-interpreter shell-interpreter chef-client-interpreter)
+property :interpreters, Array, default: %w(shell-interpreter inspec-interpreter restart-interpreter chef-client-interpreter)
+property :nodeman_pkg, String, default: 'node-management-agent'
+property :runner_pkg, String, default: 'courier-runner'
+property :gohai_pkg, String, default: 'chef-gohai'
+property :template_cookbook, String, default: 'chef360-node-enroll'
+property :node_guid_file, String, default: lazy {
+  if platform?('windows')
+    "c:\\hab\\svc\\#{nodeman_pkg}\\data\\node_guid"
+  else
+    "/hab/svc/#{nodeman_pkg}/data/node_guid"
+  end
+}
 
 action_class do
   include NodeManagementHelpers::Credentials
 
   def register_node
     # Check if node is already enrolled
-    node_guid_file = node['enroll']['node_guid_file']
+    node_guid_file = new_resource.node_guid_file
 
     if new_resource.enroll_type == 'partial'
       node_guid_file = if platform?('windows')
-                         "#{new_resource.chef_tools_dir_path}\\#{node['enroll']['nodeman_pkg']}\\data\\node_guid"
+                         "#{new_resource.chef_tools_dir_path}\\#{new_resource.nodeman_pkg}\\data\\node_guid"
                        else
-                         "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}/data/node_guid"
+                         "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}/data/node_guid"
                        end
     end
 
@@ -89,7 +110,7 @@ action_class do
     end
 
     template config_file.to_s do
-      cookbook node['enroll']['cookbook_name']
+      cookbook new_resource.template_cookbook
       source service_template_source
       variables(
         service_template_vars
@@ -148,7 +169,7 @@ action_class do
     end
 
     template local_user_toml.to_s do
-      cookbook node['enroll']['cookbook_name']
+      cookbook new_resource.template_cookbook
       source 'user.toml.erb'
       variables(
         platform_url: new_resource.chef_platform_url,
@@ -168,7 +189,7 @@ action_class do
     if new_resource.enroll_type == 'partial'
       if platform?('mac_os_x')
         template local_nodman_config.to_s do
-          cookbook node['enroll']['cookbook_name']
+          cookbook new_resource.template_cookbook
           source config_template_source
           variables(
             platform_url: new_resource.chef_platform_url,
@@ -189,7 +210,7 @@ action_class do
         end
       else
         template local_nodman_config.to_s do
-          cookbook node['enroll']['cookbook_name']
+          cookbook new_resource.template_cookbook
           source config_template_source
           variables(
             platform_url: new_resource.chef_platform_url,
@@ -215,15 +236,15 @@ action_class do
     svc_path = platform?('windows') ? 'c:/hab/svc' : '/hab/svc'
 
     base_dir = if new_resource.enroll_type == 'partial'
-                 "#{new_resource.chef_tools_dir_path}/#{node['enroll']['nodeman_pkg']}"
+                 "#{new_resource.chef_tools_dir_path}/#{new_resource.nodeman_pkg}"
                else
-                 "#{svc_path}/#{node['enroll']['nodeman_pkg']}"
+                 "#{svc_path}/#{new_resource.nodeman_pkg}"
                end
 
     @config_dir_loc = if new_resource.enroll_type == 'partial'
                         "#{base_dir}/config"
                       else
-                        "#{user_config_path}/#{node['enroll']['nodeman_pkg']}/config"
+                        "#{user_config_path}/#{new_resource.nodeman_pkg}/config"
                       end
 
     @data_dir_loc = "#{base_dir}/data"
@@ -250,44 +271,26 @@ action_class do
     HabHelpers.with_env(new_resource.hab_builder_url, new_resource.hab_auth_token, &block)
   end
 
-  def hab_major
-    HabHelpers.installed_major
-  end
-
-  # Installs (or upgrades) a Habitat runtime package (hab-sup, hab-launcher,
-  # windows-service, cacerts) using the origin/channel valid for the installed hab.
+  # Installs (or upgrades) a Habitat runtime package (hab-sup, hab-launcher, windows-service from
+  # the chef origin; cacerts from core), always from the `base` channel (Habitat 2.x).
   # Returns the habitat_package resource.
   def install_hab_runtime_pkg(pkg, pkg_action = :install)
-    major = hab_major
     builder = new_resource.hab_builder_url
-    pkg_channel = HabHelpers.channel(pkg, major)
-    habitat_package HabHelpers.pkg_ident(pkg, major) do
+    habitat_package HabHelpers.pkg_ident(pkg) do
       bldr_url builder
-      channel pkg_channel
+      channel HabHelpers.channel(pkg)
       action pkg_action
     end
   end
 
-  # Action to use for hab-sup/hab-launcher: :upgrade only on hab >= 2 when allowed.
-  def supervisor_pkg_action
-    major = hab_major
-    if new_resource.upgrade_supervisor && !HabHelpers.upgrade_supported?(major)
-      msg = "upgrade_supervisor is true but installed hab major version is #{major.inspect}; Supervisor upgrade is only performed on Habitat 2.x+, skipping upgrade"
-      # Only warn when the user asked for it explicitly; the default (true) is silent on 1.x
-      new_resource.property_is_set?(:upgrade_supervisor) ? Chef::Log.warn(msg) : Chef::Log.debug(msg)
-    end
-    HabHelpers.supervisor_action(major, new_resource.upgrade_supervisor)
-  end
-
-  # Installs hab-sup and hab-launcher. Returns true if an already-present
-  # Supervisor/Launcher was upgraded (so the caller restarts the Supervisor).
+  # Installs hab-sup and hab-launcher (chef origin, base channel). With upgrade_supervisor
+  # (default) :upgrade also upgrades when a newer release exists. Returns true if an
+  # already-present Supervisor/Launcher was changed (so the caller restarts the Supervisor).
   def install_hab_supervisor_pkgs
-    pkg_action = supervisor_pkg_action
+    pkg_action = HabHelpers.supervisor_action(new_resource.upgrade_supervisor)
     upgraded = false
     %w(hab-sup hab-launcher).each do |pkg|
-      # Look in both origins: on a 1.6 -> 2.x migration the running Supervisor is from core/
-      # while the new one is installed from chef/, and it must still be restarted.
-      preinstalled = %w(core chef).any? { |o| HabHelpers.pkg_installed?(o, pkg) }
+      preinstalled = HabHelpers.pkg_installed?(HabHelpers.origin(pkg), pkg)
       res = install_hab_runtime_pkg(pkg, pkg_action)
       upgraded ||= preinstalled && res.updated_by_last_action?
     end
@@ -303,7 +306,7 @@ action_class do
   end
 
   def node_agent_ident
-    "#{new_resource.agent_origin}/#{node['enroll']['nodeman_pkg']}"
+    "#{new_resource.agent_origin}/#{new_resource.nodeman_pkg}"
   end
 
   def install_node_agent_package

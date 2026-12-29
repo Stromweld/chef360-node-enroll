@@ -4,7 +4,7 @@ maintainer_email 'varun.sharma@progress.com'
 license 'All Rights Reserved'
 description 'Installs/Configures chef360-node-enroll'
 version '1.0.12'
-chef_version '>= 17.3'
+chef_version '>= 19.1'
 
 supports 'redhat', '>= 8.0'
 supports 'almalinux', '>= 8.0'
