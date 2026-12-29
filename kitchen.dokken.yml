@@ -1,15 +1,25 @@
 ---
 # Dokken (Docker) config. Usage:
+#   test/dokken/build-images.sh ubuntu-24.04 almalinux-9   # once: Chef 19 images (needs a Chef license key)
 #   KITCHEN_LOCAL_YAML=kitchen.dokken.yml kitchen test
 # Linux only. Windows/macOS are covered by ChefSpec.
 driver:
   name: dokken
   privileged: true # systemd is required for the Habitat Supervisor
-  platform: <%= ENV['DOKKEN_PLATFORM'] || '' %> # e.g. linux/amd64 to emulate x86_64 on Apple Silicon (needed for Chef 17.x images)
-  chef_version: <%= ENV['CHEF_VERSION'] || 'current' %>
-  env:
+  platform: <%= ENV['DOKKEN_PLATFORM'] || 'linux/amd64' %> # dokken base images are amd64 (emulated on Apple Silicon)
+  # Chef 19 is license-gated and there is no chef/chef:19 image: run test/dokken/build-images.sh first. It bakes
+  # chef-ice 19.x (chef-client + hab under /hab) into chef19-dokken/<platform> images and builds a placeholder
+  # chef-volume image (dokken insists on mounting one at /opt/chef; the real chef-client is /usr/bin/chef-client).
+  chef_version: '19'
+  chef_image: chef19-dokken/chef
+  pull_chef_image: false
+  pull_platform_image: false # images are built locally by build-images.sh
+<% if ENV['DOKKEN_DNS'] %>  dns: [<%= ENV['DOKKEN_DNS'] %>] # e.g. 192.168.2.1 so OrbStack containers resolve homelab names
+<% end %>  env:
     - CHEF_LICENSE=accept-no-persist
-    # Runtime-only: pass HAB_AUTH_TOKEN from the caller's environment (Habitat 2.x); never stored
+    # Runtime-only: builder URL / token come from the caller's environment; never stored.
+    # A Habitat 2.x builder is required (Chef 360's built-in builder serves 1.6 only).
+    - <%= ENV['HAB_BUILDER_URL'].to_s.empty? ? 'HAB_BUILDER_URL_UNSET=1' : "HAB_BUILDER_URL=#{ENV['HAB_BUILDER_URL']}" %>
     - <%= ENV['HAB_AUTH_TOKEN'].to_s.empty? ? 'HAB_AUTH_TOKEN_UNSET=1' : "HAB_AUTH_TOKEN=#{ENV['HAB_AUTH_TOKEN']}" %>
 
 transport:
@@ -19,8 +29,10 @@ provisioner:
   name: dokken
   policyfile_path: Policyfile.rb
   chef_license: accept-no-persist
+  chef_binary: /usr/bin/chef-client
 
   # Placeholder values only; real Chef 360 credentials are never stored here.
+  # hab_builder_url / hab_auth_token are read from ENV (HAB_BUILDER_URL / HAB_AUTH_TOKEN) at runtime.
   attributes:
     enroll:
       chef_platform_url: <%= ENV['CHEF360_URL'] || 'chef360.example.com' %>
@@ -28,8 +40,6 @@ provisioner:
       access_key: <%= ENV['CHEF360_ACCESS_KEY'] || 'placeholder' %>
       secret_key: <%= ENV['CHEF360_SECRET_KEY'] || 'placeholder' %>
       cohort_id: <%= ENV['CHEF360_COHORT_ID'] || '00000000-0000-0000-0000-000000000000' %>
-      hab_builder_url: https://bldr.habitat.sh
-      working_dir_path: /tmp
 
 verifier:
   name: inspec
@@ -37,35 +47,37 @@ verifier:
 platforms:
   - name: ubuntu-22.04
     driver:
-      image: dokken/ubuntu-22.04
+      image: chef19-dokken/ubuntu-22.04
       pid_one_command: /bin/systemd
   - name: ubuntu-24.04
     driver:
-      image: dokken/ubuntu-24.04
+      image: chef19-dokken/ubuntu-24.04
       pid_one_command: /bin/systemd
   - name: ubuntu-26.04
     driver:
-      image: dokken/ubuntu-26.04
-      pid_one_command: /bin/systemd
+      image: chef19-dokken/ubuntu-26.04
+      pid_one_command: /usr/lib/systemd/systemd # no /bin/systemd on 26.04
   - name: almalinux-8
     driver:
-      image: dokken/almalinux-8
+      image: chef19-dokken/almalinux-8
       pid_one_command: /usr/lib/systemd/systemd
   - name: almalinux-9
     driver:
-      image: dokken/almalinux-9
+      image: chef19-dokken/almalinux-9
       pid_one_command: /usr/lib/systemd/systemd
   - name: almalinux-10
     driver:
-      image: dokken/almalinux-10
+      image: chef19-dokken/almalinux-10
       pid_one_command: /usr/lib/systemd/systemd
   - name: sles-15
     driver:
-      image: dokken/sles-15
+      image: chef19-dokken/sles-15
       pid_one_command: /usr/lib/systemd/systemd
+    provisioner:
+      chef_binary: /bin/chef-client # SLES 15 does not link chef-client into /usr/bin
   - name: sles-16
     driver:
-      image: dokken/sles-16
+      image: chef19-dokken/sles-16
       pid_one_command: /usr/lib/systemd/systemd
 
 suites:

@@ -69,6 +69,7 @@ module EnrollSpecHelpers
     access_key: 'ak',
     secret_key: 'sk',
     cohort_id: '00000000-0000-0000-0000-000000000000',
+    node_guid_file: '/nonexistent/spec/node_guid',
   }.freeze
 
   # Converges node_management_enroll through the enroll_spec wrapper cookbook (or a Kitchen
@@ -86,16 +87,8 @@ module EnrollSpecHelpers
     Chef.set_run_context(Chef::RunContext.new(pre_node, {}, Chef::EventDispatch::Dispatcher.new))
     runner = ChefSpec::SoloRunner.new(platform: platform, version: version, step_into: %w(node_management_enroll)) do |node|
       node.automatic['chef_packages']['chef']['version'] = Chef::VERSION
-      node.override['enroll']['node_guid_file'] = '/nonexistent/spec/node_guid'
-      node.override['enroll']['chef_platform_url'] = 'http://chef360.example.com'
-      node.override['enroll']['api_port'] = '31000'
-      node.override['enroll']['access_key'] = 'ak'
-      node.override['enroll']['secret_key'] = 'sk'
-      node.override['enroll']['cohort_id'] = '00000000-0000-0000-0000-000000000000'
-      node.override['enroll']['hab_builder_url'] = 'https://bldr.habitat.sh'
-      node.override['enroll']['working_dir_path'] = '/tmp'
       attrs.each { |k, v| node.override['enroll'][k] = v }
-      node.override['enroll_spec']['props'] = BASE_PROPS.merge(props)
+      node.override['enroll_spec']['props'] = BASE_PROPS.merge(props).reject { |_, v| v == :default }
       node.override['enroll_spec']['action'] = action
     end
     runner.converge(recipe)

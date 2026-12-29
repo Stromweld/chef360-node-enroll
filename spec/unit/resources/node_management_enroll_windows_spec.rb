@@ -24,20 +24,13 @@ describe 'node_management_enroll (windows)' do
     end
   end
 
-  context 'full enrollment, hab not installed (bootstrap from the platform zip), Habitat 2.x' do
-    before do
-      allow(HabHelpers).to receive(:hab_bin).and_return(nil, 'C:/ProgramData/Habitat/hab.exe')
-      allow(HabHelpers).to receive(:installed_major).and_return(2)
-      allow(HabHelpers).to receive(:pkg_installed?).and_return(false)
-      allow(HabHelpers).to receive(:prepare_env)
-    end
+  context 'full enrollment on Chef 19 (hab 2.x preinstalled)' do
+    before { stub_hab(bin: 'C:/hab/bin/hab.exe', major: 2) }
 
-    it 'downloads the zip, extracts it and adds hab to PATH' do
-      expect(chef_run).to create_remote_file('C:/Windows/Temp\\hab.zip')
-      # `path lazy { ... }` is nil without the real zip on disk, so check declaration only.
-      archives = chef_run.resource_collection.all_resources.select { |r| r.declared_type == :archive_file }
-      expect(archives.map(&:name)).to include('extract_hab_download', 'extract_hab_zip')
-      expect(chef_run).to add_windows_path('C:/ProgramData/Habitat')
+    it 'does not download or bootstrap hab (it ships with Chef Infra Client 19)' do
+      expect(chef_run.find_resources(:remote_file)).to be_empty
+      expect(chef_run.resource_collection.all_resources.select { |r| r.declared_type == :archive_file }).to be_empty
+      expect(chef_run).not_to add_windows_path('C:/ProgramData/Habitat')
     end
 
     it 'installs windows-service, hab-sup and hab-launcher from the chef origin on base' do
@@ -66,11 +59,7 @@ describe 'node_management_enroll (windows)' do
   context 'full enrollment with hab_auth_token, Habitat 2.x' do
     let(:props) { { enroll_type: 'full', working_dir_path: 'C:/Windows/Temp', hab_auth_token: token } }
 
-    before { stub_hab(bin: 'C:/ProgramData/Habitat/hab.exe', major: 2) }
-
-    it 'skips the hab download since hab is installed' do
-      expect(chef_run).not_to create_remote_file('C:/Windows/Temp\\hab.zip')
-    end
+    before { stub_hab(bin: 'C:/hab/bin/hab.exe', major: 2) }
 
     it 'does not write the token to HabService.dll.config or any env resource' do
       expect(chef_run.find_resources(:env)).to be_empty
@@ -91,21 +80,31 @@ describe 'node_management_enroll (windows)' do
     end
   end
 
-  context 'full enrollment, Habitat 1.6 installed' do
-    before { stub_hab(bin: 'C:/ProgramData/Habitat/hab.exe', major: 1) }
+  context 'hab missing or too old' do
+    it 'raises a clear error when hab is not installed' do
+      stub_hab(bin: nil, major: nil)
+      expect { chef_run }.to raise_error(/Habitat 2\.x `hab` must be installed \(it ships with Chef Infra Client 19\)/)
+    end
 
-    it 'uses core origin and stable channel with :install' do
-      expect(chef_run).to install_habitat_package('core/windows-service').with(channel: 'stable')
-      expect(chef_run).to install_habitat_package('core/hab-sup').with(channel: 'stable')
-      expect(chef_run).to install_habitat_package('core/hab-launcher').with(channel: 'stable')
-      expect(chef_run).not_to upgrade_habitat_package('core/hab-sup')
+    it 'raises when only Habitat 1.x is installed' do
+      stub_hab(bin: 'C:/ProgramData/Habitat/hab.exe', major: 1)
+      expect { chef_run }.to raise_error(/Habitat 2\.x `hab` must be installed/)
+    end
+  end
+
+  context 'properties replacing node[enroll] attributes' do
+    before { stub_hab(bin: 'C:/hab/bin/hab.exe', major: 2) }
+
+    it 'defaults node_guid_file to the Windows hab svc data dir' do
+      run = enroll_converge(platform: 'windows', version: '2022', props: props.merge(node_guid_file: :default))
+      expect(run.node_management_enroll('spec').node_guid_file).to eq('c:\\hab\\svc\\node-management-agent\\data\\node_guid')
     end
   end
 
   context 'Habitat 2.x with upgrade_supervisor false' do
     let(:props) { { enroll_type: 'full', working_dir_path: 'C:/Windows/Temp', upgrade_supervisor: false } }
 
-    before { stub_hab(bin: 'C:/ProgramData/Habitat/hab.exe', major: 2) }
+    before { stub_hab(bin: 'C:/hab/bin/hab.exe', major: 2) }
 
     it 'installs rather than upgrades the supervisor' do
       expect(chef_run).to install_habitat_package('chef/hab-sup')

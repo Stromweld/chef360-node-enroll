@@ -1,0 +1,5 @@
+# Placeholder "chef volume" image for kitchen-dokken. The real Chef 19 lives in the platform
+# image (/hab, /usr/bin/chef-client); dokken still wants an image whose /opt/chef it can mount.
+FROM busybox
+RUN mkdir -p /opt/chef
+VOLUME /opt/chef

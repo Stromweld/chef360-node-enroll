@@ -1,8 +1,10 @@
+# frozen_string_literal: true
+
 #
-# Cookbook:: chef360-node-enroll
+# Cookbook:: test
 # Recipe:: default
 #
-# Copyright:: 2024, The Authors, All Rights Reserved.
+# Partial enrollment. Habitat is not preinstalled here: `hab` ships with Chef Infra Client 19.
 
 node_management_enroll 'Enroll Node' do
   chef_platform_url node['enroll']['chef_platform_url']
@@ -11,6 +13,8 @@ node_management_enroll 'Enroll Node' do
   access_key node['enroll']['access_key']
   secret_key node['enroll']['secret_key']
   cohort_id node['enroll']['cohort_id']
-  hab_builder_url node['enroll']['hab_builder_url']
+  # Runtime-only: a Habitat 2.x builder is required (Chef 360's built-in one serves 1.6 only)
+  hab_builder_url ENV['HAB_BUILDER_URL'] unless ENV['HAB_BUILDER_URL'].to_s.empty?
   working_dir_path node['enroll']['working_dir_path']
+  hab_auth_token ENV['HAB_AUTH_TOKEN'] unless ENV['HAB_AUTH_TOKEN'].to_s.empty?
 end

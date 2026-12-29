@@ -9,26 +9,18 @@ describe 'node_management_enroll (linux)' do
   let(:props) { { enroll_type: 'full' } }
   let(:chef_run) { enroll_converge(props: props) }
 
-  context 'full enrollment, hab not installed, Habitat 2.x after bootstrap' do
+  context 'full enrollment on Chef 19 (hab 2.x preinstalled)' do
     before do
-      allow(HabHelpers).to receive(:hab_bin).and_return(nil, '/usr/bin/hab')
-      allow(HabHelpers).to receive(:installed_major).and_return(2)
-      allow(HabHelpers).to receive(:pkg_installed?).and_return(false)
-      allow(HabHelpers).to receive(:prepare_env)
-      allow_any_instance_of(Chef::Mixin::ShellOut).to receive(:shell_out)
-        .and_return(double('shellout', stdout: "/hab/pkgs/core/cacerts/2024/1\n", exitstatus: 0))
+      stub_hab(bin: '/usr/bin/hab', major: 2)
     end
 
-    it 'downloads and extracts the bootstrap hab package' do
-      expect(chef_run).to create_remote_file('/tmp/hab-download-linux.tar.gz')
-      expect(chef_run).to extract_archive_file('extract_hab')
-      expect(chef_run).to extract_archive_file('extract_hab_bin')
-      hab = chef_run.find_resource(:remote_file, '/usr/bin/hab')
-      expect(hab.mode).to eq('0755')
-      expect(hab.action).to eq([:create_if_missing])
+    it 'does not download or bootstrap hab (it ships with Chef Infra Client 19)' do
+      expect(chef_run).not_to create_remote_file('/tmp/hab-download-linux.tar.gz')
+      expect(chef_run).not_to extract_archive_file('extract_hab')
+      expect(chef_run.find_resources(:remote_file)).to be_empty
     end
 
-    it 'installs cacerts from core and hab-sup/hab-launcher from chef, all on channel base' do
+    it 'installs cacerts from core and hab-sup/hab-launcher from chef, all on channel base (upgrade by default)' do
       expect(chef_run).to install_habitat_package('core/cacerts').with(channel: 'base', bldr_url: 'https://bldr.habitat.sh')
       expect(chef_run).to upgrade_habitat_package('chef/hab-sup').with(channel: 'base')
       expect(chef_run).to upgrade_habitat_package('chef/hab-launcher').with(channel: 'base')
@@ -127,44 +119,7 @@ describe 'node_management_enroll (linux)' do
     end
   end
 
-  context 'full enrollment, Habitat 1.6 already installed' do
-    before { stub_hab(bin: '/usr/bin/hab', major: 1) }
-
-    it 'skips the hab download/extract/install' do
-      expect(chef_run).not_to create_remote_file('/tmp/hab-download-linux.tar.gz')
-      expect(chef_run).not_to extract_archive_file('extract_hab')
-      # the install step is guarded by the extracted binary, which was never downloaded
-      expect(chef_run).not_to create_remote_file_if_missing('/usr/bin/hab')
-    end
-
-    it 'uses core origin, stable channel and :install (no upgrade) for the supervisor' do
-      expect(chef_run).to install_habitat_package('core/cacerts').with(channel: 'stable')
-      expect(chef_run).to install_habitat_package('core/hab-sup').with(channel: 'stable')
-      expect(chef_run).to install_habitat_package('core/hab-launcher').with(channel: 'stable')
-      expect(chef_run).not_to upgrade_habitat_package('core/hab-sup')
-      expect(chef_run).not_to install_habitat_package('chef/hab-sup')
-    end
-
-    it 'has no auth token or sensitive flag when none is given' do
-      res = chef_run.find_resource(:habitat_package, 'core/hab-sup')
-      expect(res.auth_token).to be_nil
-      expect(res.sensitive).to be false
-    end
-
-    it 'does not set HAB_AUTH_TOKEN in the process env' do
-      seen = []
-      allow(HabHelpers).to receive(:pkg_installed?) { seen << ENV['HAB_AUTH_TOKEN'] && false }
-      stub_const('ENV', ENV.to_hash.reject { |k, _| k == 'HAB_AUTH_TOKEN' })
-      chef_run
-      expect(seen.compact).to be_empty
-    end
-
-    it 'still installs the agent' do
-      expect(chef_run).to install_habitat_package('chef-platform/node-management-agent').with(channel: 'stable')
-    end
-  end
-
-  context 'Habitat 2.x with upgrade_supervisor false' do
+  context 'upgrade_supervisor false' do
     let(:props) { { enroll_type: 'full', upgrade_supervisor: false } }
 
     before { stub_hab(bin: '/usr/bin/hab', major: 2) }
@@ -174,26 +129,6 @@ describe 'node_management_enroll (linux)' do
       expect(chef_run).to install_habitat_package('chef/hab-launcher').with(channel: 'base')
       expect(chef_run).not_to upgrade_habitat_package('chef/hab-sup')
       expect(chef_run).not_to upgrade_habitat_package('chef/hab-launcher')
-    end
-  end
-
-  context 'Habitat 1.6 with upgrade_supervisor true (default)' do
-    before { stub_hab(bin: '/usr/bin/hab', major: 1) }
-
-    it 'skips the upgrade without warning when the property was not set explicitly' do
-      expect(Chef::Log).not_to receive(:warn).with(/Supervisor upgrade is only performed on Habitat 2.x/)
-      allow(Chef::Log).to receive(:warn)
-      expect(chef_run).to install_habitat_package('core/hab-sup')
-    end
-
-    context 'with upgrade_supervisor set explicitly' do
-      let(:props) { { enroll_type: 'full', upgrade_supervisor: true } }
-
-      it 'warns and skips the upgrade' do
-        expect(Chef::Log).to receive(:warn).with(/Supervisor upgrade is only performed on Habitat 2.x/).at_least(:once)
-        allow(Chef::Log).to receive(:warn)
-        chef_run
-      end
     end
   end
 
@@ -214,23 +149,6 @@ describe 'node_management_enroll (linux)' do
       expect(chef_run).to render_file('/etc/systemd/system/hab-sup.service')
         .with_content(%r{^ExecStart=/bin/hab sup run$})
         .with_content(%r{^ExecStop=/bin/hab sup term$})
-    end
-  end
-
-  context 'reenroll after a Habitat 1.6 -> 2.x migration' do
-    let(:unit) { '/etc/systemd/system/hab-sup.service' }
-
-    before do
-      stub_hab(bin: '/usr/bin/hab', major: 2)
-      # only the old core/ Supervisor is on disk; chef/ is being installed now
-      allow(HabHelpers).to receive(:pkg_installed?) { |origin, _name| origin == 'core' }
-      allow(::File).to receive(:exist?).and_call_original
-      allow(::File).to receive(:exist?).with(unit).and_return(true)
-      allow_any_instance_of(Chef::Resource::HabitatPackage).to receive(:updated_by_last_action?).and_return(true)
-    end
-
-    it 'restarts the Supervisor even though chef/hab-sup was not installed before' do
-      expect(enroll_converge(props: props, action: 'reenroll')).to restart_service('restart_hab_sup')
     end
   end
 
@@ -297,7 +215,7 @@ describe 'node_management_enroll (linux)' do
 
     it 'reuses the node id, skips the platform API and does not touch hab' do
       expect(HTTPHelper).not_to receive(:http_request)
-      run = enroll_converge(props: props, attrs: { 'node_guid_file' => guid })
+      run = enroll_converge(props: props.merge(node_guid_file: guid))
       expect(run.node.default['enroll']['node_id']).to eq('abc')
       expect(run).not_to install_habitat_package('chef/hab-sup')
       expect(run).not_to install_habitat_package('chef-platform/node-management-agent')
@@ -341,6 +259,58 @@ describe 'node_management_enroll (linux)' do
     it 'waits for the skills files with guarded ruby_blocks' do
       names = chef_run.find_resources(:ruby_block).map(&:name)
       expect(names).to include('wait_for_courier-runner-template_file', 'wait_for_default_file')
+    end
+  end
+
+  context 'hab missing or too old' do
+    it 'raises a clear error when hab is not installed' do
+      stub_hab(bin: nil, major: nil)
+      expect { chef_run }.to raise_error(/Habitat 2\.x `hab` must be installed \(it ships with Chef Infra Client 19\)/)
+    end
+
+    it 'raises when only Habitat 1.x is installed' do
+      stub_hab(bin: '/usr/bin/hab', major: 1)
+      expect { chef_run }.to raise_error(/Habitat 2\.x `hab` must be installed/)
+    end
+
+    it 'does not need hab for partial enrollment' do
+      stub_hab(bin: nil, major: nil)
+      stub_role_link_files
+      expect { enroll_converge(props: { enroll_type: 'partial' }) }.not_to raise_error
+    end
+  end
+
+  context 'properties replacing node[enroll] attributes' do
+    before { stub_hab(bin: '/usr/bin/hab', major: 2) }
+
+    it 'has the former attribute defaults' do
+      res = chef_run.node_management_enroll('spec')
+      expect(res.node_role_id).to eq('633daf9a-7aa8-4851-9b7d-88b12be9a87b')
+      expect(res.tools).to eq(%w(chef-gohai courier-client inspec_interpreter node-management-agent restart-interpreter shell-interpreter chef-client-interpreter))
+      expect(res.interpreters).to eq(%w(shell-interpreter inspec-interpreter restart-interpreter chef-client-interpreter))
+      expect([res.nodeman_pkg, res.runner_pkg, res.gohai_pkg]).to eq(%w(node-management-agent courier-runner chef-gohai))
+      expect(res.template_cookbook).to eq('chef360-node-enroll')
+    end
+
+    it 'defaults node_guid_file to the hab svc data dir' do
+      run = enroll_converge(props: props.merge(node_guid_file: :default))
+      expect(run.node_management_enroll('spec').node_guid_file).to eq('/hab/svc/node-management-agent/data/node_guid')
+    end
+
+    it 'honors nodeman_pkg for the agent package and the default node_guid_file' do
+      run = enroll_converge(props: props.merge(nodeman_pkg: 'my-agent', node_guid_file: :default))
+      expect(run).to install_habitat_package('chef-platform/my-agent')
+    end
+
+    it 'sends the node_role_id property to the platform' do
+      enroll_converge(props: props.merge(node_role_id: 'role-123'))
+      expect(HTTPHelper).to have_received(:http_request)
+        .with(%r{/role\z}, hash_including('roleId' => 'role-123'), 'post', anything, anything)
+    end
+
+    it 'renders templates from template_cookbook' do
+      run = enroll_converge(props: props.merge(template_cookbook: 'other'))
+      expect(run.template('/etc/systemd/system/hab-sup.service').cookbook).to eq('other')
     end
   end
 
