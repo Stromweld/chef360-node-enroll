@@ -14,3 +14,8 @@ Policyfile.lock.json
 .DS_Store
 
 Gemfile.lock
+
+# Editors / tooling
+*.swp
+vendor/
+.hermes/

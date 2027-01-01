@@ -1,14 +1,11 @@
+# frozen_string_literal: true
+
 action_class do
+  private
+
   def download_tool_packages
-    directory new_resource.working_dir_path.to_s do
-      recursive true
-    end
-
-    tools = new_resource.tools
-
-    tools.each do |tool|
+    new_resource.tools.each do |tool|
       new_tool_name = get_new_tool_name(tool)
-
       new_tool_name = new_tool_name == "chef-#{new_resource.nodeman_pkg}" ? new_resource.nodeman_pkg : new_tool_name
 
       tool_dir_path = "#{new_resource.chef_tools_dir_path}/#{new_tool_name}"
@@ -19,18 +16,19 @@ action_class do
         recursive true
       end
 
-      tool_latest_version = get_tool_latest_version(tool)
+      # Idempotency: an installed tool is only touched when upgrade_skills is true and a newer
+      # version exists. Otherwise the server is not even contacted and no resource changes.
+      # (unified_mode: each resource below runs as soon as it is declared, so the
+      # remote_file/file resources complete before the next loop iteration; the version lookup is
+      # plain Ruby executed at that same converge point and never declares resources.)
       if is_tool_installed(tool)
+        next unless new_resource.upgrade_skills
+
         Chef::Log.info("#{tool} is already installed checking if higher version is available")
-        handle_installed_tool(tool, tool_latest_version)
+        handle_installed_tool(tool, get_tool_latest_version(tool))
       else
         # First time install. Download the package
-        download_tool_pkg(tool, tool_latest_version)
-      end
-
-      file "#{tool_dir_path}/current_version" do
-        content tool_latest_version
-        action :create
+        download_tool_pkg(tool, get_tool_latest_version(tool))
       end
     end
   end
@@ -47,6 +45,8 @@ action_class do
     end
   end
 
+  # Downloads the package and records the version it came from. current_version is written only
+  # here, so it always reflects what was actually downloaded (never a version that was merely seen).
   def download_tool_pkg(tool, tool_latest_version)
     tool_file_name = get_tool_pkg_name(tool, tool_latest_version)
     tool_dir_name = get_new_tool_name(tool) == "chef-#{new_resource.nodeman_pkg}" ? new_resource.nodeman_pkg : get_new_tool_name(tool)
@@ -60,24 +60,24 @@ action_class do
       ssl_verify_mode new_resource.ssl_verify_mode
       action :create
     end
-  end
 
-  def get_tool_latest_version(tool)
-    latest_version_file_path = "#{new_resource.working_dir_path}/latest"
+    current_version_dir = tool_dir_name
+    current_version_path = "#{new_resource.chef_tools_dir_path}/#{current_version_dir}/current_version"
     if platform?('windows')
-      latest_version_file_path = "#{new_resource.working_dir_path}\\latest"
+      current_version_path = "#{new_resource.chef_tools_dir_path}\\#{current_version_dir}\\current_version"
     end
-    remote_file latest_version_file_path do
-      source "#{new_resource.chef_platform_url}:#{new_resource.api_port}/platform/bundledtools/v1/static/downloads/#{tool}/latest"
-      ssl_verify_mode new_resource.ssl_verify_mode
+    file current_version_path do
+      content tool_latest_version
       action :create
     end
+  end
 
-    latest_version = ::File.exist?(latest_version_file_path) ? ::File.read(latest_version_file_path).chomp : ''
+  # Reads the version string served by the platform, in memory (no temp file, no resource).
+  def get_tool_latest_version(tool)
+    url = "#{new_resource.chef_platform_url}:#{new_resource.api_port}/platform/bundledtools/v1/static/downloads/#{tool}/latest"
+    latest_version = HTTPHelper.get_text(url, new_resource.ssl_verify_mode, new_resource.root_ca).strip
+    raise "Could not determine the latest version of #{tool} from #{url}" if latest_version.empty?
 
-    file latest_version_file_path do
-      action :delete
-    end
     latest_version
   end
 

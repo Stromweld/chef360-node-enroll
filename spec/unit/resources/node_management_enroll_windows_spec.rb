@@ -22,6 +22,12 @@ describe 'node_management_enroll (windows)' do
     it 'raises because it is not supported' do
       expect { chef_run }.to raise_error(/Partial enrollment on Windows is not yet supported/)
     end
+
+    it 'raises for :reenroll too, without contacting the platform' do
+      expect(HTTPHelper).not_to receive(:http_request)
+      expect { enroll_converge(platform: 'windows', version: '2022', props: props, action: 'reenroll') }
+        .to raise_error(/Partial enrollment on Windows is not yet supported/)
+    end
   end
 
   context 'full enrollment on Chef 19 (hab 2.x preinstalled)' do
@@ -53,6 +59,20 @@ describe 'node_management_enroll (windows)' do
     it 'does not set a token when none is given' do
       expect(chef_run.find_resources(:env)).to be_empty
       expect(chef_run.find_resource(:ruby_block, 'set_hab_service_auth_token')).to be_nil
+    end
+  end
+
+  context ':reenroll action (full)' do
+    before { stub_hab(bin: 'C:/hab/bin/hab.exe', major: 2) }
+
+    it 'runs the full enrollment even when the node is already enrolled' do
+      guid = 'c:\\hab\\svc\\node-management-agent\\data\\node_guid'
+      allow(::File).to receive(:exist?).and_call_original
+      allow(::File).to receive(:exist?).with(guid).and_return(true)
+      run = enroll_converge(platform: 'windows', version: '2022', props: props, action: 'reenroll')
+      expect(run).to install_habitat_package('chef-platform/node-management-agent')
+      expect(run).to start_windows_service('Habitat')
+      expect(run.node.default['enroll']['enrolled']).to be(false)
     end
   end
 

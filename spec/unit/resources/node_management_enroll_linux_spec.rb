@@ -245,6 +245,22 @@ describe 'node_management_enroll (linux)' do
       run = enroll_converge(props: props, action: 'reenroll')
       expect(run).to install_habitat_package('chef-platform/node-management-agent')
     end
+
+    it 'runs the full enrollment again even when the node is already enrolled' do
+      guid = '/hab/svc/node-management-agent/data/node_guid'
+      allow(::File).to receive(:exist?).and_call_original
+      allow(::File).to receive(:exist?).with(guid).and_return(true)
+      run = enroll_converge(props: props.merge(node_guid_file: guid), action: 'reenroll')
+      expect(run).to install_habitat_package('chef-platform/node-management-agent')
+      expect(run.node.default['enroll']['enrolled']).to be(false)
+    end
+
+    it 'honors enroll_type partial' do
+      stub_role_link_files
+      run = enroll_converge(props: { enroll_type: 'partial' }, action: 'reenroll')
+      expect(run.find_resources(:habitat_package)).to be_empty
+      expect(run).to enable_service('node-management-agent')
+    end
   end
 
   context 'partial enrollment' do
@@ -335,8 +351,79 @@ describe 'node_management_enroll (linux)' do
 
     before { stub_hab(bin: '/usr/bin/hab', major: 2) }
 
-    it 'raises' do
-      expect { chef_run }.to raise_error(/Unsupported enroll_type: bogus/)
+    it 'raises (property validation)' do
+      expect { chef_run }.to raise_error(Chef::Exceptions::ValidationFailed, /enroll_type/)
+    end
+  end
+
+  # Partial enrollment decision matrix: enrolled? x upgrade_skills.
+  context 'partial enrollment matrix (enrolled? x upgrade_skills)' do
+    let(:tools_dir) { Dir.mktmpdir('tools') }
+    let(:guid) { "#{tools_dir}/node-management-agent/data/node_guid" }
+    let(:enrolled) { false }
+    let(:upgrade) { false }
+    let(:tool_dirs) { %w(chef-gohai courier-runner inspec-interpreter node-management-agent restart-interpreter shell-interpreter chef-client-interpreter) }
+    let(:props) { { enroll_type: 'partial', chef_tools_dir_path: tools_dir, upgrade_skills: upgrade } }
+
+    before do
+      stub_hab(bin: '/usr/bin/hab', major: 2)
+      stub_role_link_files
+      if enrolled
+        tool_dirs.each do |t|
+          FileUtils.mkdir_p("#{tools_dir}/#{t}")
+          FileUtils.touch("#{tools_dir}/#{t}/#{t}")
+          File.write("#{tools_dir}/#{t}/current_version", "v1.2.3\n")
+        end
+        FileUtils.mkdir_p(File.dirname(guid))
+        File.write(guid, "abc\n")
+      end
+    end
+
+    after { FileUtils.rm_rf(tools_dir) }
+
+    context 'not enrolled, upgrade_skills false' do
+      it 'performs the normal partial enrollment' do
+        expect(chef_run).to create_remote_file(/node-management-agent.*\.tar\.gz/)
+        expect(chef_run).to create_template('/etc/systemd/system/node-management-agent.service')
+      end
+    end
+
+    context 'not enrolled, upgrade_skills true (new node)' do
+      let(:upgrade) { true }
+
+      it 'performs the normal partial enrollment' do
+        expect(chef_run).to create_remote_file(/node-management-agent.*\.tar\.gz/)
+        expect(chef_run).to create_template('/etc/systemd/system/node-management-agent.service')
+        expect(chef_run).to create_template('/etc/systemd/system/courier-runner.service')
+      end
+    end
+
+    context 'enrolled, upgrade_skills false' do
+      let(:enrolled) { true }
+
+      it 'does nothing and does not contact the server' do
+        expect(HTTPHelper).not_to receive(:get_text)
+        expect(chef_run.find_resources(:remote_file)).to be_empty
+        expect(chef_run.find_resources(:template)).to be_empty
+        expect(chef_run.find_resources(:file)).to be_empty
+      end
+    end
+
+    context 'enrolled, upgrade_skills true' do
+      let(:enrolled) { true }
+      let(:upgrade) { true }
+
+      it 'checks versions and downloads nothing when everything is current (idempotent)' do
+        expect(HTTPHelper).to receive(:get_text).at_least(:once).and_return("v1.2.3\n")
+        expect(chef_run.find_resources(:remote_file)).to be_empty
+        expect(chef_run.find_resources(:file).map(&:name).grep(/current_version|latest/)).to be_empty
+      end
+
+      it 'downloads and records the version when a newer one is available' do
+        allow(HTTPHelper).to receive(:get_text).and_return("v1.3.0\n")
+        expect(chef_run).to create_remote_file(%r{node-management-agent/chef-node-management-agent-v1\.3\.0-})
+        expect(chef_run).to create_file("#{tools_dir}/node-management-agent/current_version").with(content: 'v1.3.0')
+      end
     end
   end
 end

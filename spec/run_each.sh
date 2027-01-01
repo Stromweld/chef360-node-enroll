@@ -1,9 +1,5 @@
 #!/bin/sh
-# Runs every spec file in its own rspec process (see the note in spec_helper.rb).
+# Runs all unit specs. node_management_enroll is a single resource that dispatches on the platform
+# when its actions run, so every platform can be converged in one rspec process.
 cd "$(dirname "$0")/.." || exit 1
-rc=0
-for f in $(find spec/unit -name '*_spec.rb' | sort); do
-  echo "== $f"
-  chef exec rspec "$f" || rc=1
-done
-exit $rc
+chef exec rspec spec/unit

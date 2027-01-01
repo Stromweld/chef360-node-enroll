@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 #
 # Chef Infra Documentation
 # https://docs.chef.io/libraries/

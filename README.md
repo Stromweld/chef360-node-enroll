@@ -17,6 +17,8 @@ The `node_management_enroll` resource supports two levels of enrollment:
 
 2. **Partial Enrollment**: Chef 360 has Node Management running on the node, but as a native service (not under the Habitat supervisor or package manager). This level allows for the detection of native skills and skill credential management but does not support skill installation, upgrades, or configuration. This is suitable for nodes that do not support Habitat but require a specific skill like Courier Runner.
 
+The resource is a single file (`resources/node_management_enroll.rb`) for all platforms and has two actions on every platform: `:enroll` (default) and `:reenroll` (marks the node as not enrolled and runs the enrollment again, honoring `enroll_type`). Full enrollment is supported on Linux and Windows, partial enrollment on Linux and macOS; macOS full and Windows partial raise a 'not supported' error for both actions.
+
 ### Resource Properties
 
 | Property           | Description                                                                                                      | Valid Value                                           | Default Value                  |
@@ -27,10 +29,10 @@ The `node_management_enroll` resource supports two levels of enrollment:
 | `secret_key`       | Secret key for secure communication with Chef 360. Store securely (e.g., Encrypted Chef data bags, Vault).      | Valid token                                           | None                           |
 | `cohort_id`        | A UUID representing a cohort. It provides all required skills and settings to the assigned node.               | UUID                                                  | None                           |
 | `hab_builder_url`  | URL of a Habitat 2.x Builder (on-prem synced, or the public Builder with `hab_auth_token`). Not Chef 360's built-in Builder (1.6 only).                                                          | Valid URL                                             | `https://bldr.habitat.sh`      |
-| `working_dir_path` | Temporary working directory path where all required builds are downloaded. Specify a valid path based on the OS.| A valid directory with read and write permission.     | `/tmp`                         |
+| `working_dir_path` | No longer used for the version lookup (read in memory since 2.0); kept for compatibility. | A valid directory with read and write permission.     | `/tmp`                         |
 | `root_ca`          | Root certificate used for SSL/TLS communication. Only required for secure env                                                                | A valid root certificate                              | None                           |
 | `ssl_verify_mode`  | SSL verification mode for the Chef 360 API calls. `verify_peer` now really verifies the server certificate against the system store, every `*.crt`/`*.pem` in chef-client's `trusted_certs_dir` (as chef-client does for its own HTTPS) and the `root_ca` property if set. `verify_none` skips verification. The 1.x default remains `:verify_none`. | `:verify_none`, `:verify_peer` | `:verify_none` |
-| `upgrade_skills`   | For partial enrollment. If true, checks for the latest skill version and installs it if found.                 | `'true'` or `'false'`                                 | `false`                        |
+| `upgrade_skills`   | For partial enrollment. If true, an enrolled node checks for newer skill versions and installs them; a node that is not yet enrolled is enrolled normally. Installed skills are not contacted when false.                 | `'true'` or `'false'`                                 | `false`                        |
 | `hab_auth_token`   | Optional Habitat Builder auth token. Needed only to install `chef/*` (Habitat 2.x) and `core` `base*` packages from the public Builder (`https://bldr.habitat.sh`). Marked sensitive; passed as `HAB_AUTH_TOKEN` to the `hab` CLI installs only when `hab_builder_url` is the public Builder. On-prem/other builders never receive it, and the Supervisor never gets it. | String | None |
 | `agent_origin`     | Habitat origin of the node-management agent package.                                                            | String                                                | `AGENT_BLDR_ORIGIN` env var, else `chef-platform` |
 | `agent_channel`    | Habitat channel of the agent package.                                                                           | String                                                | `AGENT_BLDR_CHANNEL` env var, else `stable` |
@@ -145,4 +147,6 @@ chef-platform-auth-cli user-account self create-token --body '{"expiration": "EX
 - Replace `VALID_PROFILE_NAME` with the name of a valid profile configured on your workstation.
  
 
+## HTTP behavior
 
+Calls to Chef 360 use 10s open / 60s read / 60s write timeouts. Network errors, HTTP 5xx and 429 are retried up to 3 attempts total with 2s/4s backoff (the request is re-sent each time). Other 4xx responses and TLS errors fail immediately. Logs and errors contain only method, host, path, status and reason phrase, never headers or bodies.

@@ -6,7 +6,7 @@ Guidance for AI agents and contributors working in this repo.
 Chef cookbook providing the `node_management_enroll` custom resource (actions `:enroll`, `:reenroll`) that enrolls nodes into Chef 360. 2.0 supports Chef Infra Client >= 19.1 and Habitat 2.x only (breaking vs 1.x; see documentation/migration.md).
 
 ## Layout
-- `resources/` - `node_management_enroll_{linux,mac,windows}.rb` plus `shared/` partials
+- `resources/` - single `node_management_enroll.rb` (properties + actions; platform dispatched when the action runs) plus `_partial/` action_class partials (each < 250 lines)
 - `libraries/` - helper modules (e.g. Habitat origin/channel helpers)
 - `templates/`, `files/` - templates and static files (no `attributes/` dir: former `node['enroll']` keys are resource properties)
 - `documentation/migration.md` - 1.x -> 2.0 migration guide
@@ -28,11 +28,11 @@ Chef cookbook providing the `node_management_enroll` custom resource (actions `:
 ```sh
 export PATH=/opt/homebrew/bin:$PATH   # Chef Workstation
 cookstyle
-chef exec rspec spec/unit/libraries   # then: spec/run_each.sh (runs every spec file in its own process)
+chef exec rspec spec/unit/libraries   # then: spec/run_each.sh (whole spec/unit in one process)
 KITCHEN_LOCAL_YAML=kitchen.dokken.yml kitchen test            # Dokken (Linux)
 kitchen test                                                  # Vagrant
 ```
-ChefSpec: run each platform spec in its own process (`spec/run_each.sh`) because Chef loads resource files once per process, freezing the `platform?()` branches to the first platform converged.
+ChefSpec: one resource serves every platform (dispatch happens inside the actions), so all platform specs run in a single process (`spec/run_each.sh`). Both actions, `:enroll` and `:reenroll`, exist on every platform; macOS full and Windows partial raise a clear 'not supported' error. Keep `use` calls in the resource file only and helper methods `private` in `action_class`.
 Suites (`default` = partial enroll, `full`) select Policyfile named run lists at the suite level in the kitchen files. Kitchen uses Chef 19 only (`chef_version: '19'` in Dokken, `product_version: '19'` in Vagrant). Test recipes preinstall nothing (`hab` ships with Chef 19) and read `HAB_BUILDER_URL` / `HAB_AUTH_TOKEN` from ENV at run time (a Habitat 2.x builder is required; never hardcode). Dokken covers Linux only; Windows and macOS are covered by ChefSpec.
 
 ## Habitat facts (verified on public Builder, 2026-12-28)

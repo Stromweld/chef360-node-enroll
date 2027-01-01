@@ -13,6 +13,8 @@
 
 - Chef Infra Client older than 19.1 is not supported (`chef_version '>= 19.1'`). Stay on 1.x for Chef 17.3 - 18.x.
 - Habitat 1.x is not supported. All 1.x code paths (`core` origin for `hab`/`hab-sup`/`hab-launcher`/`windows-service`, `stable` channel for them, the 1.x `upgrade_supervisor` warning logic) are removed.
+- The three per-OS resource files (`node_management_enroll_{linux,mac,windows}.rb`) are one resource file, `resources/node_management_enroll.rb` (resource name and properties unchanged; the platform is dispatched when the action runs). `:enroll` and `:reenroll` now exist on every platform (1.x: `:reenroll` on Linux only); `:reenroll` honors `enroll_type` (macOS full and Windows partial raise a 'not supported' error for both actions).
+- Property validation is stricter: `enroll_type` must be `full` or `partial` (case-insensitive; the error is now a property validation error), `api_port` digits only, `hab_builder_url` an `http(s)://` URL, `nodeman_pkg`/`runner_pkg`/`gohai_pkg`/`template_cookbook` only letters, digits, `.`, `_`, `-`, `tools`/`interpreters` lists of non-empty strings. A trailing `/` on `chef_platform_url` is stripped.
 - `hab` is no longer downloaded from Chef 360 (`habdownload` is removed). It ships with Chef Infra Client 19. If it is missing the resource fails with: "Habitat 2.x `hab` must be installed (it ships with Chef Infra Client 19)".
 - `hab-sup`, `hab-launcher` (and `windows-service` on Windows) are installed by the cookbook from origin `chef`, channel `base`.
 - `attributes/default.rb` is removed. The former `node['enroll'][...]` attributes are now properties of `node_management_enroll`.

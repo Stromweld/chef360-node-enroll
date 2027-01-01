@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 name 'chef360-node-enroll'
 maintainer 'Varun Sharma'
 maintainer_email 'varun.sharma@progress.com'

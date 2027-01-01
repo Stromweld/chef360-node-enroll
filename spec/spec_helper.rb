@@ -1,10 +1,9 @@
 # frozen_string_literal: true
 
-# NOTE: run each platform spec in its own process (spec/run_each.sh). Chef loads the cookbook's
-# resource files once per process, so the platform?() branches in resources/shared/_handle_*
-# are frozen to the first platform converged; mixing platforms in one process gives wrong code paths.
-# ChefSpec's cookbook preload runs while Chef.run_context still holds the previous example's
-# node, so class-level platform?() checks in the resource partials would see the wrong platform.
+# NOTE: node_management_enroll is one resource that dispatches on the platform inside its actions,
+# so specs for every platform can run in the same process (spec/run_each.sh runs them together).
+# ChefSpec's cookbook preload runs while Chef.run_context still holds the previous example's node,
+# so it stays disabled and enroll_converge seeds a node for the platform under test.
 ENV['CHEFSPEC_NO_PRELOAD'] = '1'
 $LOAD_PATH.unshift(File.expand_path('support/shims', __dir__))
 require 'chefspec'
@@ -38,6 +37,7 @@ module EnrollSpecHelpers
 
   def stub_platform_api
     allow(HTTPHelper).to receive(:get_new_access_token).and_return(%w(access refresh))
+    allow(HTTPHelper).to receive(:get_text).and_return("v1.2.3\n")
     allow(HTTPHelper).to receive(:http_request) do |url, *_|
       {
         'item' => {

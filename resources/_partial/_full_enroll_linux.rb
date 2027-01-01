@@ -1,24 +1,10 @@
 # frozen_string_literal: true
 
+# Linux: Habitat Supervisor as a systemd unit (hab-sup.service).
 action_class do
-  def install_hab_full
-    HabHelpers.reset_installed_major!
-    # hab ships with Chef Infra Client 19; fail early with a clear message when it is absent
-    HabHelpers.require_hab!
-    install_and_configure_hab
-  end
+  private
 
-  def install_node_mgmt_full
-    with_hab_env do
-      install_node_agent_package
-
-      manage_nodeman_config_file
-
-      load_node_agent_service
-    end
-  end
-
-  def install_and_configure_hab
+  def install_hab_full_linux
     create_hab_cert
 
     sup_upgraded = false
