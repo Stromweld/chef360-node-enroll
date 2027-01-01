@@ -9,6 +9,22 @@ describe 'node_management_enroll (linux)' do
   let(:props) { { enroll_type: 'full' } }
   let(:chef_run) { enroll_converge(props: props) }
 
+  context 'credential logging' do
+    before do
+      stub_hab(bin: '/usr/bin/hab', major: 2)
+      stub_role_link_files
+    end
+
+    it 'never logs the node private/public cert' do
+      logged = []
+      %i(debug info warn error fatal).each do |lvl|
+        allow(Chef::Log).to receive(lvl) { |msg = nil, &blk| logged << (msg || blk&.call).to_s }
+      end
+      enroll_converge(props: props)
+      expect(logged.join("\n")).not_to match(/Private Cert|Public Cert|\bpriv\b|\bpub\b/)
+    end
+  end
+
   context 'full enrollment on Chef 19 (hab 2.x preinstalled)' do
     before do
       stub_hab(bin: '/usr/bin/hab', major: 2)
@@ -56,7 +72,7 @@ describe 'node_management_enroll (linux)' do
     it 'creates the node with accessMode agent (required by current Chef 360 releases)' do
       chef_run
       expect(HTTPHelper).to have_received(:http_request)
-        .with(%r{/node/management/v1/nodes\z}, hash_including('accessMode' => 'agent'), 'post', anything, anything)
+        .with(%r{/node/management/v1/nodes\z}, hash_including('accessMode' => 'agent'), 'post', anything, anything, anything)
     end
   end
 
@@ -305,7 +321,7 @@ describe 'node_management_enroll (linux)' do
     it 'sends the node_role_id property to the platform' do
       enroll_converge(props: props.merge(node_role_id: 'role-123'))
       expect(HTTPHelper).to have_received(:http_request)
-        .with(%r{/role\z}, hash_including('roleId' => 'role-123'), 'post', anything, anything)
+        .with(%r{/role\z}, hash_including('roleId' => 'role-123'), 'post', anything, anything, anything)
     end
 
     it 'renders templates from template_cookbook' do

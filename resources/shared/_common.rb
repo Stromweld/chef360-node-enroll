@@ -64,10 +64,8 @@ action_class do
       if isNodeRegistered
         Chef::Log.info('Node is already registered')
         node_id, node_role_link_id, node_private_cert, node_public_cert = get_node_credentials
-        Chef::Log.info('Node ID: ' + node_id)
-        Chef::Log.info('Node Role Link ID: ' + node_role_link_id)
-        Chef::Log.info('Node Private Cert: ' + node_private_cert)
-        Chef::Log.info('Node Public Cert: ' + node_public_cert)
+        Chef::Log.debug('Node ID: ' + node_id)
+        Chef::Log.debug('Node Role Link ID: ' + node_role_link_id)
 
         # Store the local credentials in node attributes
         node.default['enroll']['node_id'] = node_id
@@ -77,11 +75,9 @@ action_class do
       else
         Chef::Log.info('Node is not registered.Obtaining node credentials...')
 
-        node_id, node_role_link_id, node_private_cert, node_public_cert = obtain_node_credentials(new_resource.ssl_verify_mode)
-        Chef::Log.info('Node ID: ' + node_id)
-        Chef::Log.info('Node Role Link ID: ' + node_role_link_id)
-        Chef::Log.info('Node Private Cert: ' + node_private_cert)
-        Chef::Log.info('Node Public Cert: ' + node_public_cert)
+        node_id, node_role_link_id, node_private_cert, node_public_cert = obtain_node_credentials(new_resource.ssl_verify_mode, new_resource.root_ca)
+        Chef::Log.debug('Node ID: ' + node_id)
+        Chef::Log.debug('Node Role Link ID: ' + node_role_link_id)
 
         # Store the local credentials in node attributes
         node.default['enroll']['node_id'] = node_id
